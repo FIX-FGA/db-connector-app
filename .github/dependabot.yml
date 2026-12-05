@@ -1,0 +1,36 @@
+# Atualizações semanais (fase 0 do plano de segurança da infra). Agrupadas; correção de segurança vem em PR
+# próprio. Os feeds da FIX-FGA exigem o secret do Dependabot PACKAGES_READ_TOKEN (da organização).
+version: 2
+
+registries:
+  fix-fga-nuget:
+    type: nuget-feed
+    url: https://nuget.pkg.github.com/FIX-FGA/index.json
+    token: ${{secrets.PACKAGES_READ_TOKEN}}
+  nuget-org:
+    type: nuget-feed
+    url: https://api.nuget.org/v3/index.json
+
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    target-branch: master
+    schedule:
+      interval: weekly
+      day: monday
+    registries: [fix-fga-nuget, nuget-org]
+    open-pull-requests-limit: 5
+    groups:
+      nuget:
+        patterns: ['*']
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: master
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ['*']
