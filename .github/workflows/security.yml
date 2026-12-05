@@ -1,0 +1,65 @@
+# Segurança (fase 0 do plano de segurança da infra, workspace planos/plano-seguranca-infra-04-12.md), separada do ci.yml.
+# Gerado pelo molde do fix-service#468. Ferramentas por imagem ou CLI com versão fixa, sem action de terceiros.
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.28.0
+  TRIVY_IMAGE: aquasec/trivy:0.58.1
+
+jobs:
+  # gitleaks no intervalo do PR ou do push; o agendamento semanal varre o histórico inteiro.
+  segredos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request) RANGE="--log-opts=$PR_BASE..$GITHUB_SHA" ;;
+            push) if [ -n "$PUSH_BEFORE" ] && ! echo "$PUSH_BEFORE" | grep -qE '^0+$'; then RANGE="--log-opts=$PUSH_BEFORE..$GITHUB_SHA"; else RANGE="--log-opts=-1"; fi ;;
+            *) RANGE="" ;;
+          esac
+          docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" git /repo --redact --no-banner $RANGE
+
+  # Pacotes NuGet com vulnerabilidade alta ou crítica conhecida (inclui as transitivas) falham.
+  dependencias-dotnet:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      GITHUB_PACKAGES_TOKEN: ${{ secrets.PACKAGES_READ_TOKEN || secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet restore DbConnector.slnx
+      - name: pacotes vulneráveis
+        run: |
+          dotnet list DbConnector.slnx package --vulnerable --include-transitive | tee vulneraveis.txt
+          if grep -qE '\s(High|Critical)\s*$' vulneraveis.txt; then
+            echo "::error::Há pacote com vulnerabilidade alta ou crítica (lista acima): suba a versão."
+            exit 1
+          fi
